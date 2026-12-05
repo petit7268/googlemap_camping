@@ -341,30 +341,46 @@ def save_response_to_gpx(
 
 
 def get_googlemap_items(
-    gpx_file: Path = Path(
-        "/Users/petit7268/py/googlemap_camping/files/Portugal Espagne euro velo.gpx"
+    gpx_folder_to_search: Path = Path(
+        "/Users/petit7268/py/googlemap_camping/files/gpx_to_search"
     ),
     output_path: Path = Path("./files/output/"),
     interval_km: float = 3,
     radius_km: float = 10,
 ) -> None:
-    """Get data from Google Maps API.
+    """Search Google Maps for items near every GPX route in a folder.
 
     Args:
-        gpx_file: Path to the input GPX file
-        output_file: Path to save the output GPX file
+        gpx_folder_to_search: Folder containing the input GPX files
+        output_path: Folder to save the output GPX files
         interval_km: Sampling interval in kilometers
         radius_km: Search radius in kilometers
     """
 
     api_key: str = get_api_key()
 
-    coordinates: list[Coordinate] = read_gpx(gpx_file)
+    gpx_files: list[Path] = sorted(gpx_folder_to_search.glob("*.gpx"))
+    if not gpx_files:
+        print(f"No GPX files found in {gpx_folder_to_search}")
+        return
 
-    samples: list[Coordinate] = sample_route_at_interval(
-        coordinates,
-        interval_km * 1000.0,
-    )
+    samples: list[Coordinate] = []
+    for gpx_file in gpx_files:
+        print(f"Processing {gpx_file.name}")
+
+        try:
+            coordinates: list[Coordinate] = read_gpx(gpx_file)
+        except ValueError as error:
+            print(f"Skipping {gpx_file.name}: {error}")
+            continue
+
+        samples.extend(
+            sample_route_at_interval(coordinates, interval_km * 1000.0)
+        )
+
+    if not samples:
+        print("No valid GPX routes found; nothing to search.")
+        return
 
     search_items: list[str] = [
         "campground",
@@ -387,8 +403,8 @@ def get_googlemap_items(
 def main() -> None:
     """Main entry point for the campground finder.
 
-    Reads the GPX file, samples coordinates at fixed intervals,
-    queries the API for each coordinate, and exports results to a GPX file.
+    Reads every GPX file in the input folder, samples coordinates at fixed
+    intervals, queries the API for each coordinate, and exports results.
     """
     get_googlemap_items()
 
