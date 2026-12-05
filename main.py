@@ -7,7 +7,9 @@ the results to a GPX file with distance information.
 
 import math
 import os
+import tempfile
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -340,6 +342,52 @@ def save_response_to_gpx(
         f.write(gpx.to_xml())
 
 
+def find_gpx_files(folder: Path) -> list[Path]:
+    """Collect all GPX files in a folder, including inside archives.
+
+    Recursively finds ``.gpx`` files and extracts ``.gpx`` members from
+    ``.zip`` and ``.osf`` archives into a temporary directory.
+
+    Args:
+        folder: Folder to search, including subfolders
+
+    Returns:
+        Sorted list of paths to GPX files
+    """
+    gpx_files: list[Path] = []
+    archives: list[Path] = []
+
+    for path in folder.rglob("*"):
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        if suffix == ".gpx":
+            gpx_files.append(path)
+        elif suffix in {".zip", ".osf"}:
+            archives.append(path)
+
+    extract_dir = Path(tempfile.mkdtemp(prefix="gpx_camping_")) if archives else None
+
+    for archive in sorted(archives):
+        assert extract_dir is not None
+        try:
+            with zipfile.ZipFile(archive) as bundle:
+                for name in bundle.namelist():
+                    member = Path(name)
+                    if member.suffix.lower() != ".gpx" or member.is_absolute():
+                        continue
+                    if ".." in member.parts:
+                        continue
+                    target = extract_dir / archive.stem / member
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(bundle.read(name))
+                    gpx_files.append(target)
+        except zipfile.BadZipFile:
+            print(f"Skipping {archive.name}: not a valid zip archive")
+
+    return sorted(gpx_files)
+
+
 def get_googlemap_items(
     gpx_folder_to_search: Path = Path(
         "/Users/petit7268/py/googlemap_camping/files/gpx_to_search"
@@ -359,7 +407,7 @@ def get_googlemap_items(
 
     api_key: str = get_api_key()
 
-    gpx_files: list[Path] = sorted(gpx_folder_to_search.glob("*.gpx"))
+    gpx_files: list[Path] = find_gpx_files(gpx_folder_to_search)
     if not gpx_files:
         print(f"No GPX files found in {gpx_folder_to_search}")
         return
